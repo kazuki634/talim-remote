@@ -28,6 +28,7 @@ footer{margin-top:24px;font-size:12px;color:#c9bde6}[hidden]{display:none!import
 <button id="connect">つなぐ</button>
 <div id="panel" hidden>
 <div class="row"><label for="vol">音量 <b id="volv"></b></label><input id="vol" type="range" min="0" max="100" step="5"></div>
+<div class="row"><label for="spd">首の速さ <b id="spdv"></b><small>話すとき</small></label><input id="spd" type="range" min="50" max="200" step="10"></div>
 <div class="row"><span>チップの温度 <b id="temp">--</b><small id="tmax"></small></span><svg id="chart" viewBox="0 0 200 40" preserveAspectRatio="none" role="img" aria-label="温度の変化"><polyline id="line" fill="none" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg></div>
 <h2>話す</h2><div id="ls"></div>
 <h2>動きだけ</h2><div id="mv"></div>
@@ -58,6 +59,7 @@ function onLine(line){
     $(move?'mv':'ls').appendChild(b);
   }else if(kind==='end'){$('panel').hidden=false;status('つながりました。')}
   else if(kind==='volume'){$('vol').value=id;$('volv').textContent=id+'%'}
+  else if(kind==='speed'){$('spd').value=id;$('spdv').textContent=id+'%'}
   else if(kind==='temp')onTemp(+id);
   else if(kind==='ok'&&names[id]){busy(true);status('再生中：'+names[id])}
   else if(kind==='done'){busy(false);status('待っています。')}
@@ -92,6 +94,7 @@ async function open(){
   $('connect').hidden=true;
   send('time '+Math.floor(Date.now()/1000)); // ログに時刻を残すため
   send('volume');
+  send('speed');
   send('lines');
 }
 $('connect').onclick=async()=>{
@@ -107,6 +110,8 @@ $('connect').onclick=async()=>{
 $('stop').onclick=()=>send('stop');
 $('vol').oninput=()=>{$('volv').textContent=$('vol').value+'%'};
 $('vol').onchange=()=>send('volume '+$('vol').value);
+$('spd').oninput=()=>{$('spdv').textContent=$('spd').value+'%'};
+$('spd').onchange=()=>send('speed '+$('spd').value);
 $('log').onclick=()=>{logs=[];send('log 150')};
 $('copy').onclick=async()=>{
   try{await navigator.clipboard.writeText($('logtext').textContent);$('copy').textContent='コピーしました'}
