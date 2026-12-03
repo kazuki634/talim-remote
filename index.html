@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>タリムの使い</title>
+<!-- スマホや PC のブラウザから、Bluetooth（BLE）でオウムを操作するページ。
+     Web Bluetooth を使うので、HTTPS か localhost で開く。iPhone の Safari は使えず、Bluefy などで開く。
+     やりとりの形は README の「Bluetooth」を参照。 -->
+<style>
+body{font-family:sans-serif;margin:0 auto;padding:16px;max-width:560px;background:#1d1530;color:#f3eefc}
+h1{font-size:20px;margin:0 0 8px}h2{font-size:14px;color:#c9bde6;margin:20px 0 8px}
+#st{font-size:14px;color:#c9bde6;margin:0 0 12px;min-height:1.4em}
+button{display:block;width:100%;margin:0 0 10px;padding:14px;font-size:16px;text-align:left;border:0;border-radius:10px;background:#4b3787;color:#fff}
+button:active{background:#6a51b8}button:disabled{opacity:.45}
+#connect,#stop{text-align:center}#connect{background:#2f6f5e}#stop{background:#7a2e3e;margin-top:20px}
+#mv{display:grid;grid-template-columns:1fr 1fr;gap:10px}#mv button{margin:0}
+footer{margin-top:24px;font-size:12px;color:#c9bde6}[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<h1>占い館タリムの使い</h1>
+<p id="st">「つなぐ」を押して、TALIM-PARROT を選んでください。</p>
+<button id="connect">つなぐ</button>
+<div id="panel" hidden>
+<h2>話す</h2><div id="ls"></div>
+<h2>動きだけ</h2><div id="mv"></div>
+<button id="stop">止める</button>
+</div>
+<footer>VOICEVOX:冥鳴ひまり</footer>
+<script>
+const SERVICE='6e400001-b5a3-f393-e0a9-e50e24dcca9e',RX='6e400002-b5a3-f393-e0a9-e50e24dcca9e',TX='6e400003-b5a3-f393-e0a9-e50e24dcca9e';
+const $=id=>document.getElementById(id),names={};
+let device,rx,buf=[],queue=Promise.resolve();
+const status=t=>{$('st').textContent=t};
+
+function send(cmd){ // 前の書き込みが終わってから次を送る
+  const data=new TextEncoder().encode(cmd+'\n');
+  queue=queue.then(()=>rx.writeValueWithResponse?rx.writeValueWithResponse(data):rx.writeValue(data))
+    .catch(e=>status('送れませんでした：'+e.message));
+}
+function busy(on){document.querySelectorAll('#ls button,#mv button').forEach(b=>{b.disabled=on})}
+function onLine(line){
+  const [kind,id,...rest]=line.split(' ');
+  if(kind==='line'){
+    const move=rest[0]==='move',text=rest.slice(1).join(' ');
+    names[id]=text;
+    const b=document.createElement('button');
+    b.textContent=text;b.onclick=()=>send('say '+id);
+    $(move?'mv':'ls').appendChild(b);
+  }else if(kind==='end'){$('panel').hidden=false;status('つながりました。')}
+  else if(kind==='ok'&&id!=='stop'){busy(true);status('再生中：'+names[id])}
+  else if(kind==='done'){busy(false);status('待っています。')}
+  else if(kind==='busy')status('ほかのセリフを再生中です。');
+}
+function onData(e){ // 改行までつなげてから文字にする（文字の途中で分かれて届くことがある）
+  const v=e.target.value;
+  for(const b of new Uint8Array(v.buffer,v.byteOffset,v.byteLength)){
+    if(b===10){onLine(new TextDecoder().decode(new Uint8Array(buf)));buf=[]}else buf.push(b);
+  }
+}
+async function open(){
+  status('つないでいます…');
+  const gatt=await device.gatt.connect(),sv=await gatt.getPrimaryService(SERVICE);
+  rx=await sv.getCharacteristic(RX);
+  const tx=await sv.getCharacteristic(TX);
+  tx.addEventListener('characteristicvaluechanged',onData);
+  await tx.startNotifications();
+  buf=[];$('ls').textContent='';$('mv').textContent='';
+  $('connect').hidden=true;
+  send('lines');
+}
+$('connect').onclick=async()=>{
+  try{
+    if(!device){
+      device=await navigator.bluetooth.requestDevice({filters:[{services:[SERVICE]}]});
+      device.addEventListener('gattserverdisconnected',()=>{
+        $('panel').hidden=true;$('connect').hidden=false;status('切れました。「つなぐ」でつなぎ直せます。')});
+    }
+    await open();
+  }catch(e){$('connect').hidden=false;status('つながりませんでした：'+e.message)}
+};
+$('stop').onclick=()=>send('stop');
+if(!navigator.bluetooth){
+  $('connect').disabled=true;
+  status('このブラウザは Bluetooth に対応していません。iPhone は Bluefy、Android と PC は Chrome で開いてください。');
+}
+</script>
+</body>
+</html>
