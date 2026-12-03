@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>タリムの旅の相棒（PC）</title>
+<!-- PC 用。index.html（スマホ用）に、USB ケーブルでつなぐ方法（Web Serial）を足したもの。
+     スマホや PC のブラウザから、Bluetooth（BLE）でオウムを操作するページ。
+     Web Bluetooth を使うので、HTTPS か localhost で開く。iPhone の Safari は使えず、Bluefy などで開く。
+     やりとりの形は README の「Bluetooth」を参照。 -->
+<style>
+body{font-family:sans-serif;margin:0 auto;padding:16px;max-width:560px;background:#1d1530;color:#f3eefc}
+h1{font-size:20px;margin:0 0 8px}h2{font-size:14px;color:#c9bde6;margin:20px 0 8px}
+#st{font-size:14px;color:#c9bde6;margin:0 0 12px;min-height:1.4em}
+button{display:block;width:100%;margin:0 0 10px;padding:14px;font-size:16px;text-align:left;border:0;border-radius:10px;background:#4b3787;color:#fff}
+button:active{background:#6a51b8}button:disabled{opacity:.45}
+#connect,#usb,#stop,#log,#copy{text-align:center}#log,#copy{background:#3a3150;font-size:14px;padding:10px}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;background:#120c20;padding:10px;border-radius:10px}#connect,#usb{background:#2f6f5e}#stop{background:#7a2e3e;margin-top:20px}
+.row{display:grid;grid-template-columns:130px 1fr;gap:12px;align-items:center;font-size:14px;min-height:44px}.row input{width:100%;accent-color:#8f77dd}.row select{width:100%;font-size:16px;padding:8px;border-radius:8px;border:0;background:#4b3787;color:#fff}.row small{display:block;font-size:12px;color:#c9bde6}
+#chart{width:100%;height:40px;background:#120c20;border-radius:6px;color:#9fe0cc}.warn{color:#ffc95c!important}.hot{color:#ff7d7d!important}
+#mv{display:grid;grid-template-columns:1fr 1fr;gap:10px}#mv button{margin:0}
+footer{margin-top:24px;font-size:12px;color:#c9bde6}[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<h1>占い館タリムの旅の相棒</h1>
+<p id="st">つなぎ方を選んでください。USB は、オウムのケーブルをこの PC に挿してから押します。</p>
+<button id="connect">Bluetooth でつなぐ</button>
+<button id="usb">USB でつなぐ</button>
+<div id="panel" hidden>
+<div class="row"><label for="voice">日本語の声</label><select id="voice"></select></div>
+<div class="row"><label for="vol">音量 <b id="volv"></b></label><input id="vol" type="range" min="0" max="100" step="5"></div>
+<div class="row"><label for="spd">首の速さ <b id="spdv"></b><small>話すとき</small></label><input id="spd" type="range" min="50" max="200" step="10"></div>
+<div class="row"><span>チップの温度 <b id="temp">--</b><small id="tmax"></small></span><svg id="chart" viewBox="0 0 200 40" preserveAspectRatio="none" role="img" aria-label="温度の変化"><polyline id="line" fill="none" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg></div>
+<h2>話す</h2><div id="ls"></div>
+<h2>動きだけ</h2><div id="mv"></div>
+<button id="stop">止める</button>
+<button id="log">ログを見る（調子が悪いとき）</button>
+<div id="logbox" hidden><button id="copy">ログをコピー</button><pre id="logtext"></pre></div>
+</div>
+<footer id="credit">VOICEVOX:冥鳴ひまり</footer>
+<script>
+const SERVICE='6e400001-b5a3-f393-e0a9-e50e24dcca9e',RX='6e400002-b5a3-f393-e0a9-e50e24dcca9e',TX='6e400003-b5a3-f393-e0a9-e50e24dcca9e';
+const $=id=>document.getElementById(id),names={};
+let device,rx,port,put,logs=[],buf=[],queue=Promise.resolve();
+const status=t=>{$('st').textContent=t};
+
+function send(cmd){ // 前の書き込みが終わってから次を送る
+  const data=new TextEncoder().encode(cmd+'\n');
+  queue=queue.then(()=>put(data))
+    .catch(e=>status('送れませんでした：'+e.message));
+}
+function busy(on){document.querySelectorAll('#ls button,#mv button').forEach(b=>{b.disabled=on})}
+function onLine(line){
+  const [kind,id,...rest]=line.split(' ');
+  if(kind==='line'){
+    const move=rest[0]==='move',text=rest.slice(1).join(' ');
+    names[id]=text;
+    const b=document.createElement('button');
+    b.textContent=text;b.onclick=()=>send('say '+id);
+    $(move?'mv':'ls').appendChild(b);
+  }else if(kind==='end'){$('panel').hidden=false;status('つながりました。')}
+  else if(kind==='volume'){$('vol').value=id;$('volv').textContent=id+'%'}
+  else if(kind==='voiceopt')$('voice').add(new Option(rest.join(' '),id));
+  else if(kind==='voice'){$('voice').value=id;const o=$('voice').selectedOptions[0];if(o)$('credit').textContent='VOICEVOX:'+o.text}
+  else if(kind==='speed'){$('spd').value=id;$('spdv').textContent=id+'%'}
+  else if(kind==='temp')onTemp(+id);
+  else if(kind==='ok'&&names[id]){busy(true);status('再生中：'+names[id])}
+  else if(kind==='done'){busy(false);status('待っています。')}
+  else if(kind==='log')logs.push(line.slice(4));
+  else if(kind==='logend'){$('logtext').textContent=logs.join('\n');$('logbox').hidden=false}
+  else if(kind==='busy')status('ほかのセリフを再生中です。');
+}
+const temps=[]; // 3秒ごと。新しい方から30分
+function onTemp(t){
+  temps.push(t);if(temps.length>600)temps.shift();
+  const level=t>=85?'hot':t>=75?'warn':'';
+  $('temp').textContent=t+'℃'+(t>=85?' 高すぎます':t>=75?' 高め':'');
+  $('temp').className=level;$('chart').setAttribute('class',level);
+  $('tmax').textContent='最高 '+Math.max(...temps)+'℃';
+  const n=Math.max(temps.length-1,1),y=v=>40-Math.max(0,Math.min(1,(v-20)/80))*40; // 20〜100℃
+  $('line').setAttribute('points',temps.map((v,i)=>(i*200/n).toFixed(1)+','+y(v).toFixed(1)).join(' '));
+}
+function onData(e){ // 改行までつなげてから文字にする（文字の途中で分かれて届くことがある）
+  const v=e.target.value;
+  onBytes(new Uint8Array(v.buffer,v.byteOffset,v.byteLength));
+}
+function onBytes(bytes){
+  for(const b of bytes){
+    if(b===13)continue;
+    if(b===10){onLine(new TextDecoder().decode(new Uint8Array(buf)));buf=[]}else buf.push(b);
+  }
+}
+async function open(){
+  status('つないでいます…');
+  const gatt=await device.gatt.connect(),sv=await gatt.getPrimaryService(SERVICE);
+  rx=await sv.getCharacteristic(RX);
+  const tx=await sv.getCharacteristic(TX);
+  tx.addEventListener('characteristicvaluechanged',onData);
+  await tx.startNotifications();
+  put=d=>rx.writeValueWithResponse?rx.writeValueWithResponse(d):rx.writeValue(d);
+  ready();
+}
+function closed(){$('panel').hidden=true;$('connect').hidden=$('usb').hidden=false;busy(false);status('切れました。もう一度つないでください。')}
+async function openUsb(){
+  port=await navigator.serial.requestPort({filters:[{usbVendorId:0x303a}]});
+  status('つないでいます…');
+  await port.open({baudRate:115200});
+  await port.setSignals({dataTerminalReady:true});
+  const writer=port.writable.getWriter(),reader=port.readable.getReader();
+  put=d=>writer.write(d);
+  const timer=setInterval(()=>send('temp'),3000); // USB では、温度を聞かないと届かない
+  (async()=>{
+    try{for(;;){const {value,done}=await reader.read();if(done)break;onBytes(value)}}catch(e){}
+    clearInterval(timer);clearTimeout(hint);closed();
+    try{reader.releaseLock();writer.releaseLock();await port.close()}catch(e){}
+  })();
+  ready();
+  const hint=setTimeout(()=>{if($('panel').hidden)status('返事がありません。オウムの電源を入れ直して、10秒待ってからつないでください。')},4000);
+}
+function ready(){
+  buf=[];$('ls').textContent='';$('mv').textContent='';
+  $('connect').hidden=$('usb').hidden=true;
+  send('time '+Math.floor(Date.now()/1000)); // ログに時刻を残すため
+  send('volume');
+  send('speed');
+  $('voice').textContent='';send('voices');
+  send('lines');
+}
+$('connect').onclick=async()=>{
+  try{
+    if(!device){
+      device=await navigator.bluetooth.requestDevice({filters:[{services:[SERVICE]}]});
+      device.addEventListener('gattserverdisconnected',closed);
+    }
+    await open();
+  }catch(e){$('connect').hidden=$('usb').hidden=false;status('つながりませんでした：'+e.message)}
+};
+$('usb').onclick=async()=>{
+  try{await openUsb()}
+  catch(e){$('connect').hidden=$('usb').hidden=false;status('つながりませんでした：'+e.message+'（ほかのプログラムが使っていないか確かめてください）')}
+};
+$('stop').onclick=()=>send('stop');
+$('vol').oninput=()=>{$('volv').textContent=$('vol').value+'%'};
+$('vol').onchange=()=>send('volume '+$('vol').value);
+$('spd').oninput=()=>{$('spdv').textContent=$('spd').value+'%'};
+$('spd').onchange=()=>send('speed '+$('spd').value);
+$('voice').onchange=()=>send('voice '+$('voice').value);
+$('log').onclick=()=>{logs=[];send('log 150')};
+$('copy').onclick=async()=>{
+  try{await navigator.clipboard.writeText($('logtext').textContent);$('copy').textContent='コピーしました'}
+  catch(e){getSelection().selectAllChildren($('logtext'));$('copy').textContent='選択しました。長押しでコピーしてください'}
+};
+if(!navigator.bluetooth){
+  $('connect').disabled=true;
+}
+if(!navigator.serial)$('usb').disabled=true;
+if(!navigator.bluetooth&&!navigator.serial)status('このブラウザでは使えません。PC の Chrome か Edge で開いてください。');
+</script>
+</body>
+</html>
