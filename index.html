@@ -16,7 +16,7 @@ button{display:block;width:100%;margin:0 0 10px;padding:14px;font-size:16px;text
 button:active{background:#6a51b8}button:disabled{opacity:.45}
 #connect,#stop,#log,#copy{text-align:center}#log,#copy{background:#3a3150;font-size:14px;padding:10px}
 pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;background:#120c20;padding:10px;border-radius:10px}#connect{background:#2f6f5e}#stop{background:#7a2e3e;margin-top:20px}
-.row{display:grid;grid-template-columns:130px 1fr;gap:12px;align-items:center;font-size:14px;min-height:44px}.row input{width:100%;accent-color:#8f77dd}.row small{display:block;font-size:12px;color:#c9bde6}
+.row{display:grid;grid-template-columns:130px 1fr;gap:12px;align-items:center;font-size:14px;min-height:44px}.row input{width:100%;accent-color:#8f77dd}.row select{width:100%;font-size:16px;padding:8px;border-radius:8px;border:0;background:#4b3787;color:#fff}.row small{display:block;font-size:12px;color:#c9bde6}
 #chart{width:100%;height:40px;background:#120c20;border-radius:6px;color:#9fe0cc}.warn{color:#ffc95c!important}.hot{color:#ff7d7d!important}
 #mv{display:grid;grid-template-columns:1fr 1fr;gap:10px}#mv button{margin:0}
 footer{margin-top:24px;font-size:12px;color:#c9bde6}[hidden]{display:none!important}
@@ -27,6 +27,7 @@ footer{margin-top:24px;font-size:12px;color:#c9bde6}[hidden]{display:none!import
 <p id="st">「つなぐ」を押して、TALIM-PARROT を選んでください。</p>
 <button id="connect">つなぐ</button>
 <div id="panel" hidden>
+<div class="row"><label for="voice">日本語の声</label><select id="voice"></select></div>
 <div class="row"><label for="vol">音量 <b id="volv"></b></label><input id="vol" type="range" min="0" max="100" step="5"></div>
 <div class="row"><label for="spd">首の速さ <b id="spdv"></b><small>話すとき</small></label><input id="spd" type="range" min="50" max="200" step="10"></div>
 <div class="row"><span>チップの温度 <b id="temp">--</b><small id="tmax"></small></span><svg id="chart" viewBox="0 0 200 40" preserveAspectRatio="none" role="img" aria-label="温度の変化"><polyline id="line" fill="none" stroke="currentColor" stroke-width="1.5" vector-effect="non-scaling-stroke"/></svg></div>
@@ -36,7 +37,7 @@ footer{margin-top:24px;font-size:12px;color:#c9bde6}[hidden]{display:none!import
 <button id="log">ログを見る（調子が悪いとき）</button>
 <div id="logbox" hidden><button id="copy">ログをコピー</button><pre id="logtext"></pre></div>
 </div>
-<footer>VOICEVOX:冥鳴ひまり</footer>
+<footer id="credit">VOICEVOX:冥鳴ひまり</footer>
 <script>
 const SERVICE='6e400001-b5a3-f393-e0a9-e50e24dcca9e',RX='6e400002-b5a3-f393-e0a9-e50e24dcca9e',TX='6e400003-b5a3-f393-e0a9-e50e24dcca9e';
 const $=id=>document.getElementById(id),names={};
@@ -59,6 +60,8 @@ function onLine(line){
     $(move?'mv':'ls').appendChild(b);
   }else if(kind==='end'){$('panel').hidden=false;status('つながりました。')}
   else if(kind==='volume'){$('vol').value=id;$('volv').textContent=id+'%'}
+  else if(kind==='voiceopt')$('voice').add(new Option(rest.join(' '),id));
+  else if(kind==='voice'){$('voice').value=id;const o=$('voice').selectedOptions[0];if(o)$('credit').textContent='VOICEVOX:'+o.text}
   else if(kind==='speed'){$('spd').value=id;$('spdv').textContent=id+'%'}
   else if(kind==='temp')onTemp(+id);
   else if(kind==='ok'&&names[id]){busy(true);status('再生中：'+names[id])}
@@ -95,6 +98,7 @@ async function open(){
   send('time '+Math.floor(Date.now()/1000)); // ログに時刻を残すため
   send('volume');
   send('speed');
+  $('voice').textContent='';send('voices');
   send('lines');
 }
 $('connect').onclick=async()=>{
@@ -112,6 +116,7 @@ $('vol').oninput=()=>{$('volv').textContent=$('vol').value+'%'};
 $('vol').onchange=()=>send('volume '+$('vol').value);
 $('spd').oninput=()=>{$('spdv').textContent=$('spd').value+'%'};
 $('spd').onchange=()=>send('speed '+$('spd').value);
+$('voice').onchange=()=>send('voice '+$('voice').value);
 $('log').onclick=()=>{logs=[];send('log 150')};
 $('copy').onclick=async()=>{
   try{await navigator.clipboard.writeText($('logtext').textContent);$('copy').textContent='コピーしました'}
